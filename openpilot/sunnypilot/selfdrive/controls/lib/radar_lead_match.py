@@ -19,6 +19,10 @@ car, and its distance is the better one.
 LAT_M = 1.0        # sideways, against the camera's lead
 SPEED_MS = 3.0     # about 11 km/h
 DIST_FACTOR = 1.6  # the radar distance may be this many times nearer or further
+# Anything nearer this close to our path may still be the lead: cars moving out
+# of the lane were at y +1.3 to +2.1 m while the camera already looked past
+# them (15:26:21, 15:31:15). Half a lane plus half a car is clear of it.
+IN_PATH_M = 2.6
 
 
 def confirms_camera_lead(track_d: float, track_y: float, track_v: float,
@@ -28,3 +32,16 @@ def confirms_camera_lead(track_d: float, track_y: float, track_v: float,
     return False
   return (abs(track_y - cam_y) < LAT_M and abs(track_v - cam_v) < SPEED_MS and
           cam_d / DIST_FACTOR <= track_d <= cam_d * DIST_FACTOR)
+
+
+def pick_lead(tracks, cam_d: float, cam_y: float, cam_v: float) -> int | None:
+  """Index into tracks [(d, y, v), ...] of the radar target that is the camera's
+  lead, or None. The nearest matching one, and only if nothing nearer is in or
+  close to our path."""
+  same = [i for i, (d, y, v) in enumerate(tracks) if confirms_camera_lead(d, y, v, cam_d, cam_y, cam_v)]
+  if not same:
+    return None
+  best = min(same, key=lambda i: tracks[i][0])
+  if any(d < tracks[best][0] and abs(y) < IN_PATH_M for i, (d, y, _) in enumerate(tracks) if i != best):
+    return None
+  return best

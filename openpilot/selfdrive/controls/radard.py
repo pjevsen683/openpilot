@@ -16,7 +16,7 @@ from openpilot.common.simple_kalman import KF1D
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
-from openpilot.sunnypilot.selfdrive.controls.lib.radar_lead_match import confirms_camera_lead
+from openpilot.sunnypilot.selfdrive.controls.lib.radar_lead_match import pick_lead
 
 
 # Default lead acceleration decay set to 50% at 1s
@@ -136,10 +136,10 @@ def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks
     return track
   # The camera may misjudge the distance by more than that: a radar target in
   # its place at its speed is still the car it sees (radar_lead_match.py).
-  # Of several, the nearest.
-  same_car = [c for c in tracks.values()
-              if confirms_camera_lead(c.dRel, c.yRel, c.vRel + v_ego, offset_vision_dist, -lead.y[0], lead.v[0])]
-  return min(same_car, key=lambda c: c.dRel) if same_car else None
+  # Of several, the nearest, and only with nothing nearer in our path.
+  cands = list(tracks.values())
+  i = pick_lead([(c.dRel, c.yRel, c.vRel + v_ego) for c in cands], offset_vision_dist, -lead.y[0], lead.v[0])
+  return cands[i] if i is not None else None
 
 
 def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: float, model_v_ego: float, lead_prob: float):
