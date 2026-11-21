@@ -17,6 +17,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.undertake_guard import UndertakeGuard
+from openpilot.sunnypilot.selfdrive.controls.lib.eco_cap import EcoCap
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -48,6 +49,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.accel_boost = AccelBoost()
     self.undertake_guard = UndertakeGuard()
+    self.eco_cap = EcoCap()
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -94,6 +96,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # Off unless the UndertakeGuard parameter is set.
     self.undertake_guard.update(sm, v_ego, v_cruise, self.dt)
     v_cruise = self.undertake_guard.apply(v_cruise)
+    # Economy limiter from the phone page (tavascan_eco); only lowers it, gone when stale.
+    v_cruise = self.eco_cap.apply(v_cruise)
 
     self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality)
     if self.CP.openpilotLongitudinalControl:

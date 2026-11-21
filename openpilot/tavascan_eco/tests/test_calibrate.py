@@ -1,0 +1,39 @@
+from openpilot.tavascan_eco.calibrate import Calibrator, COUNT_WH
+from openpilot.tavascan_eco.model import EnergyModel
+
+KMH = 1 / 3.6
+
+
+def drive(cal, true_scale, v, seconds, aux_w=0.0, start_count=1500.0, t0=0.0):
+  """Feeds a steady drive whose real consumption is the model at true_scale."""
+  truth = EnergyModel(scale=true_scale)
+  used = 0.0
+  for i in range(seconds):
+    used += truth.wh_per_km(v, aux_w) * v / 1000.0
+    cal.update(t0 + i, v, start_count - int(used / COUNT_WH), aux_w)
+  return cal
+
+
+def test_starts_from_the_physics():
+  assert Calibrator().scale == 1.0
+
+
+def test_learns_a_thirstier_car():
+  cal = drive(Calibrator(), 1.25, 110 * KMH, 1200)
+  assert abs(cal.scale - 1.25) < 0.05
+
+
+def test_heating_is_not_mistaken_for_drag():
+  cal = drive(Calibrator(), 1.0, 70 * KMH, 1800, aux_w=2500)
+  assert abs(cal.scale - 1.0) < 0.05
+
+
+def test_a_few_hundred_metres_do_not_move_it_much():
+  cal = drive(Calibrator(), 1.6, 50 * KMH, 30)
+  assert cal.scale < 1.1
+
+
+def test_follows_a_change_in_conditions():
+  cal = drive(Calibrator(), 1.0, 110 * KMH, 900)
+  cal = drive(cal, 1.3, 110 * KMH, 1200, start_count=cal.last_count, t0=900)
+  assert abs(cal.scale - 1.3) < 0.07
