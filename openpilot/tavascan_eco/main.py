@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Economy limiter: caps the set speed so we arrive with charge to spare.
 
-Set from the phone on http://<comma>:8088 with a few big buttons: the km to go,
-the reserve to arrive with, on and off. The km count down with the distance
+Set from the phone on http://<comma>:8088 with a few big buttons. Two modes:
+range (the km to go and the reserve to arrive with) and efficiency (a least
+km/kWh, 3.0 unless changed), plus on and off; it starts off. The km count down with the distance
 driven. The page shows the speed the charge allows and the charge we would
 arrive with at the set speed, and warns when even FLOOR would not get us there.
 

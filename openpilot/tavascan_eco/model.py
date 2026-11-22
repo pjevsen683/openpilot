@@ -54,6 +54,15 @@ def plan(model: EnergyModel, soc_pct: float, km_left: float, reserve_pct: float,
   arrival = None
   if v_set:
     arrival = soc_pct - model.wh_per_km(v_set, aux_w) * km / BATTERY_WH * 100.0
+  return _cap_for(model, allowed, aux_w, arrival)
+
+
+def efficiency_plan(model: EnergyModel, km_per_kwh: float, aux_w: float = 0.0) -> Plan:
+  """The highest speed at which the model expects at least km_per_kwh."""
+  return _cap_for(model, 1000.0 / km_per_kwh, aux_w, None)
+
+
+def _cap_for(model: EnergyModel, allowed: float, aux_w: float, arrival: float | None) -> Plan:
   if model.wh_per_km(CEILING, aux_w) <= allowed:
     return Plan(None, True, allowed, arrival)
   if model.wh_per_km(FLOOR, aux_w) > allowed:

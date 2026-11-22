@@ -16,6 +16,7 @@ from openpilot.tavascan_eco.model import BASE_AUX_W, EnergyModel
 COUNT_WH = 50.0
 WINDOW_KM = 20.0
 TRUST_WH = 2000.0
+MEASURE_WH = 500.0
 SCALE_MIN, SCALE_MAX = 0.6, 1.8
 
 
@@ -23,6 +24,7 @@ class Calibrator:
   def __init__(self, model: EnergyModel | None = None):
     self._shape = model or EnergyModel()
     self.scale = 1.0
+    self.km_per_kwh = None        # measured over the window, once it holds MEASURE_WH
     self.last_count = None
     self._hist: deque = deque()   # (km, count, drive_wh, aux_wh) cumulative
     self._km = self._drive_wh = self._aux_wh = 0.0
@@ -45,6 +47,7 @@ class Calibrator:
     km0, c0, d0, a0 = self._hist[0]
     used = (c0 - count) * COUNT_WH
     drive = self._drive_wh - d0
+    self.km_per_kwh = (self._km - km0) / used * 1000.0 if used >= MEASURE_WH else None
     if drive > 50.0:
       raw = (used - (self._aux_wh - a0)) / drive
       w = min(1.0, max(used, 0.0) / TRUST_WH)
