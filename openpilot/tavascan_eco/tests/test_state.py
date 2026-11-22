@@ -40,3 +40,35 @@ def test_only_listed_reserves():
   e = Eco()
   e.command("reserve20"); assert e.reserve == 20
   e.command("reserve3"); assert e.reserve == 20
+
+
+def test_efficiency_mode_defaults_to_3_and_needs_no_distance():
+  e = Eco()
+  e.command("mode_eff")
+  assert e.mode == "eff" and e.target == 3.0
+  e.command("on")
+  assert e.active
+  e.soc = 50.0
+  e.command("eff+0.5"); e.command("eff+0.5"); e.command("eff+0.5"); e.command("eff+0.1")
+  assert abs(e.target - 4.6) < 1e-9
+  assert e.tick()["cap"] is not None
+  assert e.active          # no arrival in this mode
+
+
+def test_efficiency_target_is_clamped():
+  e = Eco()
+  for _ in range(20):
+    e.command("eff-0.5")
+  assert e.target == 2.0
+
+
+def test_switching_mode_switches_off():
+  e = Eco()
+  e.command("mode_eff"); e.command("on")
+  e.command("mode_range")
+  assert e.mode == "range" and not e.active
+
+
+def test_starts_off_in_range_mode():
+  e = Eco()
+  assert e.mode == "range" and not e.active and e.tick()["cap"] is None

@@ -37,3 +37,11 @@ def test_follows_a_change_in_conditions():
   cal = drive(Calibrator(), 1.0, 110 * KMH, 900)
   cal = drive(cal, 1.3, 110 * KMH, 1200, start_count=cal.last_count, t0=900)
   assert abs(cal.scale - 1.3) < 0.07
+
+
+def test_measured_efficiency_over_the_window():
+  cal = Calibrator()
+  assert cal.km_per_kwh is None
+  drive(cal, 1.0, 100 * KMH, 900)
+  truth = 1000 / EnergyModel().wh_per_km(100 * KMH)
+  assert abs(cal.km_per_kwh - truth) < 0.3

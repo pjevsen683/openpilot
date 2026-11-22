@@ -19,31 +19,44 @@
   button.sel { background:var(--accent); }
   #toggle { font-size:34px; padding:30px 0; width:100%; }
   #toggle.on { background:var(--on); }
+  .mode button { font-size:24px; }
+  .hide { display:none !important; }
   #warn { display:none; background:var(--warn); border-radius:16px; padding:16px; font-size:24px; font-weight:700; margin-bottom:12px; }
   .stats { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .small { font-size:30px; font-weight:700; }
 </style>
 </head>
 <body>
-  <div id="warn">Rækker ikke! Selv 80 km/t når ikke frem med reserven.</div>
+  <div class="row2 mode">
+    <button id="m_range" onclick="cmd('mode_range')">Rækkevidde</button>
+    <button id="m_eff" onclick="cmd('mode_eff')">Forbrug</button>
+  </div>
+  <div id="warn">–</div>
   <div class="panel">
     <div class="stats">
-      <div><div class="big" id="km">–</div><div class="label">km tilbage</div></div>
+      <div class="range"><div class="big" id="km">–</div><div class="label">km tilbage</div></div>
+      <div class="eff"><div class="big" id="target">–</div><div class="label">km/kWh mindst</div></div>
       <div><div class="big" id="cap">–</div><div class="label">km/t tilladt</div></div>
     </div>
   </div>
-  <div class="row">
+  <div class="row4 eff">
+    <button onclick="cmd('eff-0.5')">−0,5</button>
+    <button onclick="cmd('eff-0.1')">−0,1</button>
+    <button onclick="cmd('eff+0.1')">+0,1</button>
+    <button onclick="cmd('eff+0.5')">+0,5</button>
+  </div>
+  <div class="row range">
     <button onclick="cmd('km+50')">+50</button>
     <button onclick="cmd('km+10')">+10</button>
     <button onclick="cmd('km+1')">+1</button>
   </div>
-  <div class="row">
+  <div class="row range">
     <button onclick="cmd('km-50')">−50</button>
     <button onclick="cmd('km-10')">−10</button>
     <button onclick="cmd('km-1')">−1</button>
   </div>
-  <div class="label" style="margin:4px 0 8px">Reserve ved ankomst</div>
-  <div class="row4" id="reserves">
+  <div class="label range" style="margin:4px 0 8px">Reserve ved ankomst</div>
+  <div class="row4 range" id="reserves">
     <button data-r="5" onclick="cmd('reserve5')">5%</button>
     <button data-r="10" onclick="cmd('reserve10')">10%</button>
     <button data-r="15" onclick="cmd('reserve15')">15%</button>
@@ -53,7 +66,8 @@
   <div class="panel" style="margin-top:12px">
     <div class="stats">
       <div><div class="small" id="soc">–</div><div class="label">batteri nu</div></div>
-      <div><div class="small" id="arr">–</div><div class="label">ved ankomst med sat fart</div></div>
+      <div class="range"><div class="small" id="arr">–</div><div class="label">ved ankomst med sat fart</div></div>
+      <div class="eff"><div class="small" id="meas">–</div><div class="label">km/kWh sidste 20 km</div></div>
       <div><div class="small" id="scale">–</div><div class="label">forbrug ift. normalt</div></div>
       <div><div class="small" id="clim">–</div><div class="label">klima</div></div>
     </div>
@@ -70,6 +84,16 @@ async function poll() {
     const r = await fetch('/state.json', {cache:'no-store'});
     state = await r.json();
   } catch (e) { return; }
+  const eff = state.mode === 'eff';
+  document.querySelectorAll('.eff').forEach(x => x.classList.toggle('hide', !eff));
+  document.querySelectorAll('.range').forEach(x => x.classList.toggle('hide', eff));
+  document.getElementById('m_range').classList.toggle('sel', !eff);
+  document.getElementById('m_eff').classList.toggle('sel', eff);
+  document.getElementById('target').textContent = state.target != null ? state.target.toFixed(1).replace('.', ',') : '–';
+  document.getElementById('meas').textContent = state.measured != null ? String(state.measured).replace('.', ',') : '–';
+  document.getElementById('warn').textContent = eff
+    ? 'Kan ikke nås! Selv 80 km/t giver ikke så mange km/kWh.'
+    : 'Rækker ikke! Selv 80 km/t når ikke frem med reserven.';
   document.getElementById('km').textContent = Math.round(state.km_left ?? 0);
   document.getElementById('cap').textContent = state.cap_kmh ?? '–';
   document.getElementById('soc').textContent = fmt(state.soc, ' %');

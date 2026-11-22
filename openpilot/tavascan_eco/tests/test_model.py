@@ -46,3 +46,23 @@ def test_arrival_charge_at_the_set_speed():
   assert p.arrival_pct_at_set < 10
   p = plan(EnergyModel(), soc_pct=90, km_left=50, reserve_pct=10, v_set=110 * KMH)
   assert 70 < p.arrival_pct_at_set < 90
+
+
+def test_efficiency_target_caps_where_the_model_meets_it():
+  from openpilot.tavascan_eco.model import efficiency_plan
+  m = EnergyModel()
+  p = efficiency_plan(m, km_per_kwh=6.0)
+  assert p.reachable and p.cap is not None
+  assert 1000 / m.wh_per_km(p.cap) >= 6.0
+  assert 1000 / m.wh_per_km(p.cap + 1 * KMH) < 6.0
+
+
+def test_low_efficiency_target_sets_no_cap():
+  from openpilot.tavascan_eco.model import efficiency_plan
+  assert efficiency_plan(EnergyModel(), km_per_kwh=3.0).cap is None
+
+
+def test_unreachable_efficiency_warns_and_holds_the_floor():
+  from openpilot.tavascan_eco.model import efficiency_plan
+  p = efficiency_plan(EnergyModel(), km_per_kwh=12.0)
+  assert not p.reachable and abs(p.cap - 80 * KMH) < 1e-6
