@@ -541,6 +541,9 @@ struct CarControlIC @0xa30662f84033036c {
   cruiseSpeedLimitPredReactToCurves @9 :Bool;
   hudLeadFollowTime @10 :Float32;
   hudLeadDistance @11 :Float32;
+  # Cars around us for the cluster: six (objectId, dRel, yRel positive left,
+  # vRel) slots, same lane, left, right, then the second car in each.
+  hudObjects @12 :List(Float32);
 }
 
 struct CarParamsIC @0xc86a3d38d13eb3ef {

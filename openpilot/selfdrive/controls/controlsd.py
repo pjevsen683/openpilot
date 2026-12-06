@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import math
+import time
 from numbers import Number
 
 from openpilot.cereal import log, custom
@@ -26,6 +27,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T
 from openpilot.common.pt2 import PT2Filter
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.cluster_objects import ClusterObjects
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -60,6 +62,7 @@ class Controls(ControlsExt):
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + ic_pm_services + self.pm_services_ext)
 
     self.steer_limited_by_safety = False
+    self.cluster_objects = ClusterObjects()
     self.curvature = 0.0
     self.roll_compensation = 0.0
     self.model_desired_curvature = 0.0
@@ -262,6 +265,8 @@ class Controls(ControlsExt):
     hudControl.lanesVisible = CC.enabled
     hudControl.leadVisible = self.sm['longitudinalPlan'].hasLead
     CC_IC.hudLeadDistance = self.sm['longitudinalPlanIC'].leadDistance
+    if self.CP.openpilotLongitudinalControl:
+      CC_IC.hudObjects = self.cluster_objects.update(self.sm['modelV2'], CS.vEgo, time.monotonic())
     hudControl.leadDistanceBars = self.sm['selfdriveState'].personality.raw + 1
     CC_IC.hudLeadFollowTime = get_T_FOLLOW(hudControl.leadDistanceBars - 1)
     hudControl.visualAlert = self.sm['selfdriveState'].alertHudVisual
