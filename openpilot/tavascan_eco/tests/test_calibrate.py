@@ -19,12 +19,12 @@ def test_starts_from_the_physics():
 
 
 def test_learns_a_thirstier_car():
-  cal = drive(Calibrator(), 1.25, 110 * KMH, 1200)
+  cal = drive(Calibrator(), 1.25, 110 * KMH, 3600)
   assert abs(cal.scale - 1.25) < 0.05
 
 
 def test_heating_is_not_mistaken_for_drag():
-  cal = drive(Calibrator(), 1.0, 70 * KMH, 1800, aux_w=2500)
+  cal = drive(Calibrator(), 1.0, 100 * KMH, 3600, aux_w=2500)
   assert abs(cal.scale - 1.0) < 0.05
 
 
@@ -34,8 +34,8 @@ def test_a_few_hundred_metres_do_not_move_it_much():
 
 
 def test_follows_a_change_in_conditions():
-  cal = drive(Calibrator(), 1.0, 110 * KMH, 900)
-  cal = drive(cal, 1.3, 110 * KMH, 1200, start_count=cal.last_count, t0=900)
+  cal = drive(Calibrator(), 1.0, 110 * KMH, 3600)
+  cal = drive(cal, 1.3, 110 * KMH, 3600, start_count=cal.last_count, t0=3600)
   assert abs(cal.scale - 1.3) < 0.07
 
 
@@ -45,3 +45,17 @@ def test_measured_efficiency_over_the_window():
   drive(cal, 1.0, 100 * KMH, 900)
   truth = 1000 / EnergyModel().wh_per_km(100 * KMH)
   assert abs(cal.km_per_kwh - truth) < 0.3
+
+
+def test_city_driving_does_not_move_it():
+  # Stop-go costs more than the steady-speed physics, but the cap is for the
+  # motorway; replaying four drives, learning from town made it worse there.
+  cal = drive(Calibrator(), 1.5, 50 * KMH, 3600)
+  assert cal.scale == 1.0
+
+
+def test_twenty_km_move_it_only_partway():
+  # The energy counter falls in uneven lumps; over ~20 km it misled the cap
+  # by up to 19 % on 2026-12-13. Trust grows over roughly 80 km.
+  cal = drive(Calibrator(), 1.3, 110 * KMH, 650)
+  assert 1.0 < cal.scale < 1.15
