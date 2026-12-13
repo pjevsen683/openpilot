@@ -62,7 +62,7 @@
     <button data-r="15" onclick="cmd('reserve15')">15%</button>
     <button data-r="20" onclick="cmd('reserve20')">20%</button>
   </div>
-  <button id="toggle" onclick="cmd(state.active ? 'off' : 'on')">TIL</button>
+  <button id="toggle" onclick="cmd(state.active ? 'off' : 'on')">Begrænser er FRA</button>
   <div class="panel" style="margin-top:12px">
     <div class="stats">
       <div><div class="small" id="soc">–</div><div class="label">batteri nu</div></div>
@@ -101,7 +101,10 @@ async function poll() {
   document.getElementById('scale').textContent = state.scale ? Math.round(state.scale * 100) + ' %' : '–';
   document.getElementById('clim').textContent = fmt(state.aux_w, ' W');
   const t = document.getElementById('toggle');
-  t.textContent = state.active ? 'FRA' : 'TIL';
+  // Say what state the limiter is in, and what a tap does, so the label is never read as the opposite.
+  t.innerHTML = state.active
+    ? 'Begrænser er TIL<br><span style="font-size:20px;font-weight:400">tryk for at slå fra</span>'
+    : 'Begrænser er FRA<br><span style="font-size:20px;font-weight:400">tryk for at slå til</span>';
   t.classList.toggle('on', !!state.active);
   document.getElementById('warn').style.display = state.reachable === false ? 'block' : 'none';
   document.querySelectorAll('#reserves button').forEach(b => b.classList.toggle('sel', +b.dataset.r === state.reserve));
