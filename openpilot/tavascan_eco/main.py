@@ -111,6 +111,8 @@ def main():
           if "aux_w" in sig:
             eco.aux_w = sig["aux_w"]
         count = sig.get("energy_raw")
+        if count is not None and "soc_pct" in sig:
+          eco.observe(sig["soc_pct"], count)
       except Exception:
         cloudlog.exception("tavascan_eco: CAN sample failed")
     else:

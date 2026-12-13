@@ -81,3 +81,11 @@ def test_unknown_aux_power_falls_back_to_the_base_load():
   from openpilot.tavascan_eco.model import BASE_AUX_W
   m = EnergyModel()
   assert m.wh_per_km(100 * KMH) == m.wh_per_km(100 * KMH, aux_w=BASE_AUX_W)
+
+
+def test_plan_takes_the_energy_per_percent():
+  m = EnergyModel()
+  lean = plan(m, soc_pct=50, km_left=200, reserve_pct=10, wh_per_pct=600)
+  full = plan(m, soc_pct=50, km_left=200, reserve_pct=10, wh_per_pct=770)
+  assert abs(lean.allowed_wh_km - 40 * 600 / 200) < 1e-9
+  assert lean.cap < full.cap

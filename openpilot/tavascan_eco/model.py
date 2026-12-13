@@ -50,13 +50,14 @@ class Plan:
 
 
 def plan(model: EnergyModel, soc_pct: float, km_left: float, reserve_pct: float,
-         aux_w: float = BASE_AUX_W, v_set: float | None = None) -> Plan:
-  usable_wh = (soc_pct - reserve_pct) / 100.0 * BATTERY_WH
+         aux_w: float = BASE_AUX_W, v_set: float | None = None,
+         wh_per_pct: float = BATTERY_WH / 100.0) -> Plan:
+  usable_wh = (soc_pct - reserve_pct) * wh_per_pct
   km = max(km_left, 0.1)
   allowed = usable_wh / km
   arrival = None
   if v_set:
-    arrival = soc_pct - model.wh_per_km(v_set, aux_w) * km / BATTERY_WH * 100.0
+    arrival = soc_pct - model.wh_per_km(v_set, aux_w) * km / wh_per_pct
   return _cap_for(model, allowed, aux_w, arrival)
 
 
