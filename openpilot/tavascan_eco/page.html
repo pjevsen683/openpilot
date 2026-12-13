@@ -62,14 +62,14 @@
     <button data-r="15" onclick="cmd('reserve15')">15%</button>
     <button data-r="20" onclick="cmd('reserve20')">20%</button>
   </div>
-  <button id="toggle" onclick="cmd(state.active ? 'off' : 'on')">TIL</button>
+  <button id="toggle" onclick="cmd(state.active ? 'off' : 'on')">Begrænser er FRA</button>
   <div class="panel" style="margin-top:12px">
     <div class="stats">
       <div><div class="small" id="soc">–</div><div class="label">batteri nu</div></div>
       <div class="range"><div class="small" id="arr">–</div><div class="label">ved ankomst med sat fart</div></div>
       <div class="eff"><div class="small" id="meas">–</div><div class="label">km/kWh sidste 20 km</div></div>
       <div><div class="small" id="scale">–</div><div class="label">forbrug ift. normalt</div></div>
-      <div><div class="small" id="clim">–</div><div class="label">klima</div></div>
+      <div><div class="small" id="clim">–</div><div class="label">klima m.m.</div></div>
     </div>
   </div>
 <script>
@@ -99,9 +99,12 @@ async function poll() {
   document.getElementById('soc').textContent = fmt(state.soc, ' %');
   document.getElementById('arr').textContent = fmt(state.arrival, ' %');
   document.getElementById('scale').textContent = state.scale ? Math.round(state.scale * 100) + ' %' : '–';
-  document.getElementById('clim').textContent = fmt(state.climate_w, ' W');
+  document.getElementById('clim').textContent = fmt(state.aux_w, ' W');
   const t = document.getElementById('toggle');
-  t.textContent = state.active ? 'FRA' : 'TIL';
+  // Say what state the limiter is in, and what a tap does, so the label is never read as the opposite.
+  t.innerHTML = state.active
+    ? 'Begrænser er TIL<br><span style="font-size:20px;font-weight:400">tryk for at slå fra</span>'
+    : 'Begrænser er FRA<br><span style="font-size:20px;font-weight:400">tryk for at slå til</span>';
   t.classList.toggle('on', !!state.active);
   document.getElementById('warn').style.display = state.reachable === false ? 'block' : 'none';
   document.querySelectorAll('#reserves button').forEach(b => b.classList.toggle('sel', +b.dataset.r === state.reserve));

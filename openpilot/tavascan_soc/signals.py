@@ -25,7 +25,12 @@ def _bits(data: bytes, start: int, length: int) -> int:
 # means the signal has not been populated yet.
 NUMERIC = {
   "energy_raw":   (ADDR_HVEM_02, 32, 11, 1.0, 1, 2040),
+  # Climate power budget (Leistung_Klima_Vorgabe): what the climate may draw,
+  # about 3 kW at 0 C on 2026-12-13 while the car's total aux was ~1.7 kW.
   "climate_w":    (ADDR_HVEM_02, 24, 8, 50.0, 0, 254),
+  # Everything besides driving: heating, 12 V, DC/DC (HVEM_IstLeistungNA).
+  # 510 is init, 511 error.
+  "aux_w":        (ADDR_HVEM_02, 15, 9, 50.0, 0, 509),
   "odometer_km":  (ADDR_DIAGNOSE_01, 8, 20, 1.0, 1, 1048570),
   # Charge plug: 5 with the plug in, 0 without. Found by recording the bus
   # while parked and checked both ways against the go-e wallbox on 2026-10-06:

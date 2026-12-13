@@ -72,3 +72,44 @@ def test_switching_mode_switches_off():
 def test_starts_off_in_range_mode():
   e = Eco()
   assert e.mode == "range" and not e.active and e.tick()["cap"] is None
+
+
+def test_the_cap_uses_the_measured_aux_power_not_the_climate_budget():
+  e = Eco()
+  e.command("mode_eff"); e.command("eff+2.0"); e.command("on")  # 5.0 km/kWh
+  e.aux_w = 3300.0
+  low = e.tick()["cap"]
+  e.aux_w = 1700.0
+  high = e.tick()["cap"]
+  assert low is not None and high is not None and high > low
+  assert e.view["aux_w"] == 1700.0
+
+
+def test_aux_power_starts_at_the_base_load():
+  from openpilot.tavascan_eco.model import BASE_AUX_W
+  assert Eco().aux_w == BASE_AUX_W
+
+
+def test_wh_per_percent_starts_below_the_nameplate():
+  # The energy counter fell 629-736 Wh per SoC % on four drives (2026-12-13),
+  # not the 770 that 77 kWh implies.
+  assert Eco().wh_per_pct == 700.0
+
+
+def test_wh_per_percent_is_learned_once_the_charge_has_fallen_enough():
+  e = Eco()
+  e.observe(soc=50.0, count=540)
+  e.observe(soc=48.0, count=515)
+  assert e.wh_per_pct == 700.0          # 2 pp is four half-percent steps: too coarse
+  e.observe(soc=46.0, count=490)       # 2500 Wh over 4 pp
+  assert e.wh_per_pct == 625.0
+
+
+def test_fewer_wh_per_percent_tightens_the_range_cap():
+  def cap(wh):
+    e = Eco()
+    e.command("km+50"); e.command("km+50"); e.command("km+50"); e.command("on")
+    e.soc = 40.0
+    e.wh_per_pct = wh
+    return e.tick()["cap"]
+  assert cap(600.0) < cap(770.0)
