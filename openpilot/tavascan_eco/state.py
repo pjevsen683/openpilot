@@ -8,7 +8,7 @@ import threading
 import time
 
 from openpilot.tavascan_eco.calibrate import Calibrator
-from openpilot.tavascan_eco.model import EnergyModel, efficiency_plan, plan
+from openpilot.tavascan_eco.model import BASE_AUX_W, EnergyModel, efficiency_plan, plan
 
 RESERVES = (5, 10, 15, 20)
 TARGET_DEFAULT = 3.0
@@ -26,7 +26,7 @@ class Eco:
     self.target = TARGET_DEFAULT  # km/kWh, eff mode
     self.km = 0.0               # driven since start, from vEgo
     self.soc = None
-    self.climate_w = 0.0
+    self.aux_w = BASE_AUX_W     # W besides driving, from the car
     self.cal = Calibrator()
     self.v_set = None
     self.view = {}
@@ -62,14 +62,14 @@ class Eco:
       model = EnergyModel(scale=self.cal.scale)
       view = {"mode": self.mode, "active": self.active, "km_left": round(left, 1), "reserve": self.reserve,
               "target": self.target, "soc": self.soc, "scale": round(self.cal.scale, 2),
-              "climate_w": self.climate_w,
+              "aux_w": self.aux_w,
               "measured": round(self.cal.km_per_kwh, 1) if self.cal.km_per_kwh else None,
               "cap_kmh": None, "reachable": None, "arrival": None, "allowed_wh_km": None}
       p = None
       if self.mode == "eff":
-        p = efficiency_plan(model, self.target, self.climate_w)
+        p = efficiency_plan(model, self.target, self.aux_w)
       elif self.soc is not None and left > 0:
-        p = plan(model, self.soc, left, self.reserve, self.climate_w, self.v_set)
+        p = plan(model, self.soc, left, self.reserve, self.aux_w, self.v_set)
         view["arrival"] = round(p.arrival_pct_at_set, 1) if p.arrival_pct_at_set is not None else None
       if p is not None:
         view.update(cap_kmh=round(p.cap * 3.6) if p.cap else None, reachable=p.reachable,

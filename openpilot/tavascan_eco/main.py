@@ -108,15 +108,15 @@ def main():
         with eco.lock:
           if "soc_pct" in sig:
             eco.soc = sig["soc_pct"]
-          if "climate_w" in sig:
-            eco.climate_w = sig["climate_w"]
+          if "aux_w" in sig:
+            eco.aux_w = sig["aux_w"]
         count = sig.get("energy_raw")
       except Exception:
         cloudlog.exception("tavascan_eco: CAN sample failed")
     else:
       count = None
     with eco.lock:
-      eco.cal.update(now, v, count, eco.climate_w)
+      eco.cal.update(now, v, count, eco.aux_w)
     try:
       write_cap(eco.tick())
     except OSError:

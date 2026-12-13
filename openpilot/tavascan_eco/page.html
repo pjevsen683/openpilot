@@ -69,7 +69,7 @@
       <div class="range"><div class="small" id="arr">–</div><div class="label">ved ankomst med sat fart</div></div>
       <div class="eff"><div class="small" id="meas">–</div><div class="label">km/kWh sidste 20 km</div></div>
       <div><div class="small" id="scale">–</div><div class="label">forbrug ift. normalt</div></div>
-      <div><div class="small" id="clim">–</div><div class="label">klima</div></div>
+      <div><div class="small" id="clim">–</div><div class="label">klima m.m.</div></div>
     </div>
   </div>
 <script>
@@ -99,7 +99,7 @@ async function poll() {
   document.getElementById('soc').textContent = fmt(state.soc, ' %');
   document.getElementById('arr').textContent = fmt(state.arrival, ' %');
   document.getElementById('scale').textContent = state.scale ? Math.round(state.scale * 100) + ' %' : '–';
-  document.getElementById('clim').textContent = fmt(state.climate_w, ' W');
+  document.getElementById('clim').textContent = fmt(state.aux_w, ' W');
   const t = document.getElementById('toggle');
   t.textContent = state.active ? 'FRA' : 'TIL';
   t.classList.toggle('on', !!state.active);

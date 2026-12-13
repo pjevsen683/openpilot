@@ -4,7 +4,8 @@ The battery's energy counter (HVEM_02, 50 Wh a count) falls as we drive. Over
 the last WINDOW_KM, the energy it lost, less what the heating and electronics
 took, against what the model's driving term predicted for the same stretch, is
 the trip's scale: 1.15 means 15 % thirstier than the physics, from cold, wind,
-rain or hills.
+rain or hills. The aux power (heating, 12 V) is measured, not modelled, so it
+is taken off before the comparison.
 
 Until the window holds TRUST_WH of energy, about a dozen km, the estimate is
 blended with 1.0: one count is 50 Wh, so a short stretch says little.
@@ -30,13 +31,13 @@ class Calibrator:
     self._km = self._drive_wh = self._aux_wh = 0.0
     self._t = None
 
-  def update(self, t: float, v: float, count: float | None, aux_w: float = 0.0) -> float:
+  def update(self, t: float, v: float, count: float | None, aux_w: float = BASE_AUX_W) -> float:
     if self._t is not None:
       dt = min(max(t - self._t, 0.0), 2.0)
       dkm = max(v, 0.0) * dt / 1000.0
       self._km += dkm
       self._drive_wh += (self._shape.roll + self._shape.drag * v * v) * dkm
-      self._aux_wh += (BASE_AUX_W + aux_w) * dt / 3600.0
+      self._aux_wh += aux_w * dt / 3600.0
     self._t = t
     if count is None:
       return self.scale

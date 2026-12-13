@@ -72,3 +72,19 @@ def test_switching_mode_switches_off():
 def test_starts_off_in_range_mode():
   e = Eco()
   assert e.mode == "range" and not e.active and e.tick()["cap"] is None
+
+
+def test_the_cap_uses_the_measured_aux_power_not_the_climate_budget():
+  e = Eco()
+  e.command("mode_eff"); e.command("eff+2.0"); e.command("on")  # 5.0 km/kWh
+  e.aux_w = 3300.0
+  low = e.tick()["cap"]
+  e.aux_w = 1700.0
+  high = e.tick()["cap"]
+  assert low is not None and high is not None and high > low
+  assert e.view["aux_w"] == 1700.0
+
+
+def test_aux_power_starts_at_the_base_load():
+  from openpilot.tavascan_eco.model import BASE_AUX_W
+  assert Eco().aux_w == BASE_AUX_W

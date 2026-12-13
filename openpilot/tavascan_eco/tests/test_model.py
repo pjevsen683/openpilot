@@ -66,3 +66,18 @@ def test_unreachable_efficiency_warns_and_holds_the_floor():
   from openpilot.tavascan_eco.model import efficiency_plan
   p = efficiency_plan(EnergyModel(), km_per_kwh=12.0)
   assert not p.reachable and abs(p.cap - 80 * KMH) < 1e-6
+
+
+def test_aux_power_is_the_total_with_nothing_added():
+  # The car reports everything besides driving (heating, 12 V, the DC/DC) as
+  # one figure, so the model must not add a base load on top of it.
+  m = EnergyModel()
+  v = 100 * KMH
+  driving = m.roll + m.drag * v * v
+  assert abs(m.wh_per_km(v, aux_w=1700) - driving - 1700 / v / 3.6) < 1e-9
+
+
+def test_unknown_aux_power_falls_back_to_the_base_load():
+  from openpilot.tavascan_eco.model import BASE_AUX_W
+  m = EnergyModel()
+  assert m.wh_per_km(100 * KMH) == m.wh_per_km(100 * KMH, aux_w=BASE_AUX_W)
