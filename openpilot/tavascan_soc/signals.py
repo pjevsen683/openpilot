@@ -13,6 +13,8 @@ ADDR_DIAGNOSE_01 = 0x6B2   # odometer
 ADDR_ZV_02 = 0x583         # central locking and doors
 ADDR_PLUG = 0x272          # charge plug; not in the DBC
 ADDR_SOC = 0x14A           # state of charge; not in the DBC
+ADDR_BATT = 0xCF           # battery current and voltage; not in the DBC
+ADDR_TEMP = 0x5E1          # Klima_Sensor_02, outside temperature
 
 
 def _bits(data: bytes, start: int, length: int) -> int:
@@ -61,7 +63,24 @@ BOOLEAN = {
   "tailgate":     (ADDR_ZV_02, 28),
 }
 
-WANTED_ADDRS = {ADDR_HVEM_02, ADDR_DIAGNOSE_01, ADDR_ZV_02, ADDR_PLUG, ADDR_SOC}
+WANTED_ADDRS = {ADDR_HVEM_02, ADDR_DIAGNOSE_01, ADDR_ZV_02, ADDR_PLUG, ADDR_SOC, ADDR_BATT, ADDR_TEMP}
+
+# Battery current and voltage, 0xCF on bus 1, about 10 Hz. Found on 2026-12-14
+# as the field that follows the energy counter best (r = 0.98 over 10 min).
+# Current: 24|16 at 0.1 A from 16297, positive when discharging; the zero sits
+# where the power parked equals the car's aux figure. Voltage: 52|12 at 0.25 V
+# (~350 V at half charge). Integrated over 18 drives it gave 741 +- 24 Wh per
+# SoC %, steadier than the energy counter (690 +- 60).
+BATT_I_ZERO = 16297
+BATT_I_SCALE = 0.1
+BATT_U_SCALE = 0.25
+
+
+def battery_power_w(data: bytes) -> float | None:
+  u = _bits(data, 52, 12) * BATT_U_SCALE
+  if u <= 0:
+    return None
+  return (BATT_I_ZERO - _bits(data, 24, 16)) * BATT_I_SCALE * u
 
 
 def decode(frames: dict[int, list[bytes]]) -> dict:
@@ -80,6 +99,15 @@ def decode(frames: dict[int, list[bytes]]) -> dict:
     if vals:
       vals.sort()
       out[name] = vals[len(vals) // 2] * scale
+
+  powers = sorted(p for p in (battery_power_w(d) for d in frames.get(ADDR_BATT, [])) if p is not None)
+  if powers:
+    out["power_w"] = powers[len(powers) // 2]
+
+  # Outside temperature: byte 0 in half degrees from -50; 255 unpopulated.
+  temps = sorted(d[0] for d in frames.get(ADDR_TEMP, []) if d and d[0] < 255)
+  if temps:
+    out["outside_c"] = temps[len(temps) // 2] * 0.5 - 50.0
 
   for name, (addr, bit) in BOOLEAN.items():
     vals = [(int.from_bytes(d, "little") >> bit) & 1 for d in frames.get(addr, [])]

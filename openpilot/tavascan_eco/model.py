@@ -4,12 +4,17 @@ Driving energy per km is rolling resistance, the same at any speed, plus air
 drag, which grows with the square of speed. Heating, ventilation and the car's
 electronics draw power by the second, so per km they cost more the slower we go.
 
-    Wh/km = scale * (ROLL + DRAG * v^2) + aux W / v
+    Wh/km = scale * (ROLL + TEMP_K * (TEMP_REF - T) + DRAG * v^2) + aux W / v
 
 aux W is everything besides driving (heating, 12 V, the DC/DC) as the car
 reports it; BASE_AUX_W stands in until the first reading.
 
-Hills, wind, temperature and tyres change the level a lot but hardly the shape:
+The cold costs extra beyond the heating: about TEMP_K Wh/km per degree below
+TEMP_REF at every speed (cold tyres and gear oil, denser air, wet roads), so it
+sits with the rolling term. Fitted on 71 drives at -1..20 C on 2026-12-14; it
+took the 10 km forecast's bias from -5 % to 0 %.
+
+Hills, wind and tyres change the level a lot but hardly the shape:
 air drag is v^2 whatever the weather. So the shape is fixed here and the level,
 `scale`, is learned while driving from what the battery actually gives (see
 calibrate.py). A trip that turns out thirstier than expected tightens the cap
@@ -23,6 +28,9 @@ BATTERY_WH = 77000.0       # usable, Tavascan VZ
 # 88 % drivetrain.
 ROLL_WH_KM = 61.0
 DRAG_WH_KM = 0.134         # per (m/s)^2
+TEMP_K = 1.5               # Wh/km per degree C
+TEMP_REF_C = 15.0          # the physics above holds here
+TEMP_MIN_C, TEMP_MAX_C = -20.0, 30.0
 BASE_AUX_W = 300.0         # only until the car's own aux figure arrives
 KMH = 1 / 3.6
 FLOOR = 80 * KMH           # never cap below this; warn instead
@@ -35,10 +43,16 @@ class EnergyModel:
   roll: float = ROLL_WH_KM
   drag: float = DRAG_WH_KM
   scale: float = 1.0
+  temp_c: float | None = None  # outside; None is TEMP_REF_C
+
+  def drive_wh_per_km(self, v: float) -> float:
+    """The driving part at scale 1: what the physics expects at this temperature."""
+    t = TEMP_REF_C if self.temp_c is None else min(max(self.temp_c, TEMP_MIN_C), TEMP_MAX_C)
+    return self.roll + TEMP_K * (TEMP_REF_C - t) + self.drag * v * v
 
   def wh_per_km(self, v: float, aux_w: float = BASE_AUX_W) -> float:
     v = max(v, 1.0)
-    return self.scale * (self.roll + self.drag * v * v) + aux_w / v / 3.6
+    return self.scale * self.drive_wh_per_km(v) + aux_w / v / 3.6
 
 
 @dataclass
