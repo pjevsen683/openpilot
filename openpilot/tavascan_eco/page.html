@@ -70,7 +70,13 @@
       <div class="eff"><div class="small" id="meas">–</div><div class="label">km/kWh sidste 20 km</div></div>
       <div><div class="small" id="scale">–</div><div class="label">forbrug ift. normalt</div></div>
       <div><div class="small" id="clim">–</div><div class="label">klima m.m.</div></div>
+      <div><div class="small" id="pkw">–</div><div class="label">effekt nu</div></div>
+      <div><div class="small" id="temp">–</div><div class="label">udetemperatur</div></div>
     </div>
+  </div>
+  <div class="panel">
+    <canvas id="plot" style="width:100%;height:260px"></canvas>
+    <div class="label">Sidste minut: Wh/km til selve kørslen (klima og acceleration trukket fra). Linjen er modellen ved dagens temperatur. Aksen er fart i anden, så fysikken er en ret linje.</div>
   </div>
 <script>
 let state = {};
@@ -106,8 +112,42 @@ async function poll() {
     ? 'Begrænser er TIL<br><span style="font-size:20px;font-weight:400">tryk for at slå fra</span>'
     : 'Begrænser er FRA<br><span style="font-size:20px;font-weight:400">tryk for at slå til</span>';
   t.classList.toggle('on', !!state.active);
+  document.getElementById('pkw').textContent = state.power_kw != null ? String(state.power_kw).replace('.', ',') + ' kW' : '–';
+  document.getElementById('temp').textContent = state.temp_c != null ? String(state.temp_c).replace('.', ',') + ' °C' : '–';
+  draw();
   document.getElementById('warn').style.display = state.reachable === false ? 'block' : 'none';
   document.querySelectorAll('#reserves button').forEach(b => b.classList.toggle('sel', +b.dataset.r === state.reserve));
+}
+const VMAX = 140, YMAX = 400;
+function draw() {
+  const c = document.getElementById('plot'), r = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * r; c.height = H * r;
+  const g = c.getContext('2d'); g.scale(r, r);
+  const L = 36, B = 22, w = W - L - 6, h = H - B - 6;
+  const X = kmh => L + w * (kmh * kmh) / (VMAX * VMAX);   // v squared
+  const Y = whkm => 6 + h * (1 - Math.min(Math.max(whkm, 0), YMAX) / YMAX);
+  g.font = '12px system-ui'; g.fillStyle = '#8b95a5'; g.strokeStyle = '#2a313c'; g.lineWidth = 1;
+  [40, 60, 80, 100, 120, 140].forEach(k => {
+    g.beginPath(); g.moveTo(X(k), 6); g.lineTo(X(k), 6 + h); g.stroke(); g.fillText(k, Math.min(X(k) - 10, W - 24), H - 6);
+  });
+  [100, 200, 300, 400].forEach(y => {
+    g.beginPath(); g.moveTo(L, Y(y)); g.lineTo(L + w, Y(y)); g.stroke(); g.fillText(y, 4, Y(y) + 4);
+  });
+  if (state.line) {
+    g.strokeStyle = '#2f6fed'; g.lineWidth = 3; g.beginPath();
+    for (let k = 0; k <= VMAX; k += 5) {
+      const y = state.line[0] + state.line[1] * (k / 3.6) * (k / 3.6);
+      k === 0 ? g.moveTo(X(k), Y(y)) : g.lineTo(X(k), Y(y));
+    }
+    g.stroke();
+  }
+  const pts = state.live || [];
+  pts.forEach((p, i) => {
+    const last = i === pts.length - 1;
+    g.fillStyle = last ? '#f2f4f7' : 'rgba(31,157,85,' + (0.25 + 0.6 * i / pts.length) + ')';
+    g.beginPath(); g.arc(X(p[0]), Y(p[1]), last ? 7 : 4, 0, 2 * Math.PI); g.fill();
+  });
 }
 setInterval(poll, 1000);
 poll();

@@ -6,6 +6,7 @@ Two modes, one active at a time:
 """
 import threading
 import time
+from collections import deque
 
 from openpilot.tavascan_eco.calibrate import Calibrator
 from openpilot.tavascan_eco.model import BASE_AUX_W, EnergyModel, efficiency_plan, plan
@@ -13,13 +14,19 @@ from openpilot.tavascan_eco.model import BASE_AUX_W, EnergyModel, efficiency_pla
 RESERVES = (5, 10, 15, 20)
 TARGET_DEFAULT = 3.0
 TARGET_MIN, TARGET_MAX = 2.0, 9.0
-# Energy-counter Wh per SoC %: 629-736 on four drives (2026-12-13, lowest in
-# the cold), not the 770 that 77 kWh implies. Learned per trip once the SoC,
+# Battery energy per SoC %: 741 +- 24 Wh over 18 drives (2026-12-14, power
+# integrated), not the 770 that 77 kWh implies. Learned per trip once the SoC,
 # which comes in half-percent steps, has fallen MIN_DROP_PCT.
-WH_PER_PCT_DEFAULT = 700.0
-WH_PER_PCT_MIN, WH_PER_PCT_MAX = 500.0, 800.0
+WH_PER_PCT_DEFAULT = 740.0
+WH_PER_PCT_MIN, WH_PER_PCT_MAX = 600.0, 850.0
 MIN_DROP_PCT = 3.0
-COUNT_WH = 50.0
+# Live points for the phone: the last LIVE_S seconds, each the battery power
+# less the aux and less what went into speed (carState aEgo; hills are left
+# in), per km. MASS and ETA as in the model's physics.
+LIVE_S = 60.0
+LIVE_V_MIN = 5.0
+MASS_KG = 2200.0
+ETA = 0.88
 
 
 class Eco:
@@ -34,8 +41,13 @@ class Eco:
     self.km = 0.0               # driven since start, from vEgo
     self.soc = None
     self.wh_per_pct = WH_PER_PCT_DEFAULT
-    self._ref = None              # (soc, count) at the first reading of the trip
+    self._ref = None              # (soc, used_wh) at the first reading of the trip
     self.aux_w = BASE_AUX_W     # W besides driving, from the car
+    self.power_w = None         # battery, latest reading
+    self.temp_c = None          # outside
+    self.used_wh = 0.0          # battery energy since start, integrated from power_w
+    self._t = None
+    self._live: deque = deque()   # (t, km/h, drive Wh/km)
     self.cal = Calibrator()
     self.v_set = None
     self.view = {}
@@ -43,15 +55,32 @@ class Eco:
   def km_left(self) -> float:
     return max(self.km_set - (self.km - self.km_at_set), 0.0)
 
-  def observe(self, soc: float, count: float) -> None:
+  def observe(self, soc: float, used_wh: float) -> None:
     with self.lock:
       if self._ref is None:
-        self._ref = (soc, count)
+        self._ref = (soc, used_wh)
         return
-      soc0, count0 = self._ref
+      soc0, used0 = self._ref
       if soc0 - soc >= MIN_DROP_PCT:
-        wh = (count0 - count) * COUNT_WH / (soc0 - soc)
+        wh = (used_wh - used0) / (soc0 - soc)
         self.wh_per_pct = min(max(wh, WH_PER_PCT_MIN), WH_PER_PCT_MAX)
+
+  def sample(self, t: float, v: float, a: float, power_w: float | None) -> None:
+    """One reading a second: integrates the energy and keeps the live points."""
+    with self.lock:
+      dt = 0.0 if self._t is None else min(max(t - self._t, 0.0), 2.0)
+      self._t = t
+      self.power_w = power_w
+      if power_w is None:
+        return
+      self.used_wh += power_w * dt / 3600.0
+      if v >= LIVE_V_MIN:
+        inertia = MASS_KG * a * v
+        inertia = inertia / ETA if inertia > 0 else inertia * ETA
+        drive_w = power_w - self.aux_w - inertia
+        self._live.append((t, v * 3.6, drive_w / (v * 3.6)))
+      while self._live and t - self._live[0][0] > LIVE_S:
+        self._live.popleft()
 
   def command(self, a: str) -> None:
     with self.lock:
@@ -78,11 +107,15 @@ class Eco:
   def tick(self) -> dict:
     with self.lock:
       left = self.km_left()
-      model = EnergyModel(scale=self.cal.scale)
+      model = EnergyModel(scale=self.cal.scale, temp_c=self.temp_c)
       view = {"mode": self.mode, "active": self.active, "km_left": round(left, 1), "reserve": self.reserve,
               "target": self.target, "soc": self.soc, "scale": round(self.cal.scale, 2),
               "aux_w": self.aux_w, "wh_per_pct": round(self.wh_per_pct),
               "measured": round(self.cal.km_per_kwh, 1) if self.cal.km_per_kwh else None,
+              "power_kw": round(self.power_w / 1000.0, 1) if self.power_w is not None else None,
+              "temp_c": self.temp_c,
+              "line": [round(model.scale * model.drive_wh_per_km(0.0), 1), round(model.scale * model.drag, 4)],
+              "live": [[round(k), round(w)] for _, k, w in self._live],
               "cap_kmh": None, "reachable": None, "arrival": None, "allowed_wh_km": None}
       p = None
       if self.mode == "eff":
