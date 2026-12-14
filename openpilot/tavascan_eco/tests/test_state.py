@@ -90,19 +90,18 @@ def test_aux_power_starts_at_the_base_load():
   assert Eco().aux_w == BASE_AUX_W
 
 
-def test_wh_per_percent_starts_below_the_nameplate():
-  # The energy counter fell 629-736 Wh per SoC % on four drives (2026-12-13),
-  # not the 770 that 77 kWh implies.
-  assert Eco().wh_per_pct == 700.0
+def test_wh_per_percent_starts_at_what_the_battery_gave():
+  # Battery power integrated over 18 drives: 741 +- 24 Wh per SoC % (2026-12-14).
+  assert Eco().wh_per_pct == 740.0
 
 
 def test_wh_per_percent_is_learned_once_the_charge_has_fallen_enough():
   e = Eco()
-  e.observe(soc=50.0, count=540)
-  e.observe(soc=48.0, count=515)
-  assert e.wh_per_pct == 700.0          # 2 pp is four half-percent steps: too coarse
-  e.observe(soc=46.0, count=490)       # 2500 Wh over 4 pp
-  assert e.wh_per_pct == 625.0
+  e.observe(soc=50.0, used_wh=0.0)
+  e.observe(soc=48.0, used_wh=1500.0)
+  assert e.wh_per_pct == 740.0          # 2 pp is four half-percent steps: too coarse
+  e.observe(soc=46.0, used_wh=2800.0)   # 2800 Wh over 4 pp
+  assert e.wh_per_pct == 700.0
 
 
 def test_fewer_wh_per_percent_tightens_the_range_cap():
@@ -113,3 +112,41 @@ def test_fewer_wh_per_percent_tightens_the_range_cap():
     e.wh_per_pct = wh
     return e.tick()["cap"]
   assert cap(600.0) < cap(770.0)
+
+
+def test_battery_energy_is_integrated_from_power():
+  e = Eco()
+  for i in range(3600):
+    e.sample(float(i), 30.0, 0.0, 20000.0)
+  assert abs(e.used_wh - 20000.0) < 10.0
+
+
+def test_live_points_cover_the_last_minute_without_the_heating():
+  e = Eco()
+  e.aux_w = 2000.0
+  for i in range(120):
+    e.sample(float(i), 30.0, 0.0, 20000.0)
+  e.tick()
+  live = e.view["live"]
+  assert 55 <= len(live) <= 61
+  kmh, wh_km = live[-1]
+  assert kmh == 108
+  assert abs(wh_km - 18000.0 / 108.0) < 0.5
+  assert e.view["power_kw"] == 20.0
+
+
+def test_live_points_take_out_the_energy_that_went_into_speed():
+  e = Eco()
+  e.aux_w = 0.0
+  # Accelerating at 1 m/s2 at 30 m/s puts 66 kW into the car's motion, 75 kW from the battery.
+  e.sample(0.0, 30.0, 1.0, 95000.0)
+  e.tick()
+  kmh, wh_km = e.view["live"][-1]
+  assert abs(wh_km - 20000.0 / 108.0) < 1.0
+
+
+def test_no_live_point_when_standing_still():
+  e = Eco()
+  e.sample(0.0, 0.0, 0.0, 1500.0)
+  e.tick()
+  assert e.view["live"] == []

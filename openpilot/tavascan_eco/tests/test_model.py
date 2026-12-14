@@ -89,3 +89,21 @@ def test_plan_takes_the_energy_per_percent():
   full = plan(m, soc_pct=50, km_left=200, reserve_pct=10, wh_per_pct=770)
   assert abs(lean.allowed_wh_km - 40 * 600 / 200) < 1e-9
   assert lean.cap < full.cap
+
+
+def test_the_cold_costs_the_same_extra_at_every_speed():
+  # 71 drives, -1..20 C (2026-12-14): about 1.5 Wh/km more per degree colder,
+  # with the heating already taken off, at town and motorway speeds alike.
+  for v in (60 * KMH, 110 * KMH):
+    extra = EnergyModel(temp_c=0.0).wh_per_km(v) - EnergyModel(temp_c=15.0).wh_per_km(v)
+    assert abs(extra - 22.5) < 0.01
+
+
+def test_unknown_temperature_is_the_plain_physics():
+  assert EnergyModel(temp_c=None).wh_per_km(30.0) == EnergyModel(temp_c=15.0).wh_per_km(30.0)
+
+
+def test_the_cold_tightens_the_cap():
+  warm = plan(EnergyModel(temp_c=15.0), soc_pct=50, km_left=200, reserve_pct=10)
+  cold = plan(EnergyModel(temp_c=0.0), soc_pct=50, km_left=200, reserve_pct=10)
+  assert cold.cap < warm.cap
