@@ -114,13 +114,7 @@ def main():
       _, sig = sample(sock, SAMPLE_S if full else POWER_S)
       del sock
       power = sig.get("power_w")
-      with eco.lock:
-        if "soc_pct" in sig:
-          eco.soc = sig["soc_pct"]
-        if "aux_w" in sig:
-          eco.aux_w = sig["aux_w"]
-        if "outside_c" in sig:
-          eco.temp_c = sig["outside_c"]
+      eco.readings(sig)
     except Exception:
       cloudlog.exception("tavascan_eco: CAN sample failed")
       sig = {}
@@ -136,7 +130,7 @@ def main():
     with eco.lock:
       eco.cal.update(now, v, power, eco.aux_w, eco.temp_c)
     try:
-      write_cap(eco.tick())
+      write_cap(eco.tick(now))
     except OSError:
       pass
     rk.keep_time()
