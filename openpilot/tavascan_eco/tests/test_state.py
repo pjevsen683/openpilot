@@ -150,3 +150,49 @@ def test_no_live_point_when_standing_still():
   e.sample(0.0, 0.0, 0.0, 1500.0)
   e.tick()
   assert e.view["live"] == []
+
+
+def _expected(kmh, km, temp_c=None, aux_w=300.0, wh_per_pct=740.0):
+  from openpilot.tavascan_eco.model import EnergyModel
+  m = EnergyModel(temp_c=temp_c)
+  wh = (m.wh_per_km(kmh / 3.6, aux_w) - m.wh_per_km((kmh - 10) / 3.6, aux_w)) * km
+  minutes = (km / (kmh - 10) - km / kmh) * 60
+  return wh / 1000, wh / wh_per_pct, minutes
+
+
+def test_tradeoff_for_10_kmh_slower_over_the_km_left():
+  e = Eco()
+  e.command("km+50"); e.command("km-20"); e.soc = 60.0; e.temp_c = 0.0; e.aux_w = 2000.0
+  e.v_set = 110 / 3.6
+  e.tick()
+  t = e.view["tradeoff"]
+  kwh, pct, minutes = _expected(110, 30, 0.0, 2000.0)
+  assert t["kmh"] == 110 and t["km"] == 30 and not t["per100"]
+  assert abs(t["kwh"] - kwh) < 0.01 and abs(t["pct"] - pct) < 0.1 and abs(t["min"] - minutes) < 0.1
+
+
+def test_tradeoff_is_per_100_km_without_a_distance():
+  e = Eco()
+  e.v_set = 120 / 3.6
+  e.tick()
+  t = e.view["tradeoff"]
+  kwh, _, minutes = _expected(120, 100)
+  assert t["per100"] and t["km"] == 100
+  assert abs(t["kwh"] - kwh) < 0.01 and abs(t["min"] - minutes) < 0.1
+
+
+def test_tradeoff_starts_from_the_cap_when_it_is_below_the_set_speed():
+  e = Eco()
+  e.command("mode_eff"); e.command("eff+1.0"); e.command("on"); e.temp_c = 0.0
+  e.v_set = 130 / 3.6
+  e.tick()
+  assert e.view["tradeoff"]["kmh"] == e.view["cap_kmh"] < 130
+
+
+def test_no_tradeoff_without_a_set_speed_or_when_slow():
+  e = Eco()
+  e.tick()
+  assert e.view["tradeoff"] is None
+  e.v_set = 40 / 3.6
+  e.tick()
+  assert e.view["tradeoff"] is None

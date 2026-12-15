@@ -27,6 +27,10 @@ LIVE_S = 60.0
 LIVE_V_MIN = 5.0
 MASS_KG = 2200.0
 ETA = 0.88
+# The trade-off on the phone: what TRADE_KMH slower saves over the km left (or
+# per 100 km without a distance), from the speed we would drive at.
+TRADE_KMH = 10.0
+TRADE_MIN_KMH = 50.0
 
 
 class Eco:
@@ -104,6 +108,23 @@ class Eco:
         if r in RESERVES:
           self.reserve = r
 
+  def _tradeoff(self, model: EnergyModel, cap_kmh: float | None, left: float) -> dict | None:
+    if self.v_set is None:
+      return None
+    kmh = self.v_set * 3.6
+    if cap_kmh is not None:
+      kmh = min(kmh, cap_kmh)
+    kmh = round(kmh)
+    if kmh < TRADE_MIN_KMH:
+      return None
+    per100 = not (self.mode == "range" and left > 0)
+    km = 100.0 if per100 else left
+    slow = kmh - TRADE_KMH
+    wh = (model.wh_per_km(kmh / 3.6, self.aux_w) - model.wh_per_km(slow / 3.6, self.aux_w)) * km
+    minutes = (km / slow - km / kmh) * 60.0
+    return {"kmh": kmh, "km": round(km), "per100": per100, "kwh": round(wh / 1000.0, 2),
+            "pct": round(wh / self.wh_per_pct, 1), "min": round(minutes, 1)}
+
   def tick(self) -> dict:
     with self.lock:
       left = self.km_left()
@@ -126,6 +147,7 @@ class Eco:
       if p is not None:
         view.update(cap_kmh=round(p.cap * 3.6) if p.cap else None, reachable=p.reachable,
                     allowed_wh_km=round(p.allowed_wh_km))
+      view["tradeoff"] = self._tradeoff(model, view["cap_kmh"] if self.active else None, left)
       if self.mode == "range" and self.active and left <= 0:
         self.active = False       # arrived
       view["active"] = self.active

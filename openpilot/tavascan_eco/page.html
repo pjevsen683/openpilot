@@ -74,12 +74,15 @@
       <div><div class="small" id="temp">–</div><div class="label">udetemperatur</div></div>
     </div>
   </div>
-  <div class="panel">
+  <div class="panel" id="trade" style="font-size:22px;line-height:1.4">–</div>
+  <button id="plotbtn" onclick="showPlot = !showPlot; poll()" style="font-size:18px;padding:10px">Vis måleplot</button>
+  <div class="panel hide" id="plotpanel">
     <canvas id="plot" style="width:100%;height:260px"></canvas>
     <div class="label">Sidste minut: Wh/km til selve kørslen (klima og acceleration trukket fra). Linjen er modellen ved dagens temperatur. Aksen er fart i anden, så fysikken er en ret linje.</div>
   </div>
 <script>
-let state = {};
+let state = {}, showPlot = false;
+const dk = (v, d) => v.toFixed(d).replace('.', ',');
 function fmt(v, unit) { return (v === null || v === undefined) ? '–' : v + unit; }
 async function cmd(a) {
   try { await fetch('/cmd?a=' + encodeURIComponent(a)); } catch (e) {}
@@ -114,7 +117,14 @@ async function poll() {
   t.classList.toggle('on', !!state.active);
   document.getElementById('pkw').textContent = state.power_kw != null ? String(state.power_kw).replace('.', ',') + ' kW' : '–';
   document.getElementById('temp').textContent = state.temp_c != null ? String(state.temp_c).replace('.', ',') + ' °C' : '–';
-  draw();
+  const tr = state.tradeoff, te = document.getElementById('trade');
+  te.innerHTML = tr
+    ? `10 km/t langsommere (${tr.kmh} → ${tr.kmh - 10}) ${tr.per100 ? 'pr. 100 km' : 'på de sidste ' + tr.km + ' km'}:<br>` +
+      `<b>sparer ${dk(tr.kwh, 1)} kWh</b> (${dk(tr.pct, 1)} % batteri) · <b>koster ${dk(tr.min, 1)} min</b>`
+    : 'Afvejning: sæt en fart over 50 km/t';
+  document.getElementById('plotpanel').classList.toggle('hide', !showPlot);
+  document.getElementById('plotbtn').textContent = showPlot ? 'Skjul måleplot' : 'Vis måleplot';
+  if (showPlot) draw();
   document.getElementById('warn').style.display = state.reachable === false ? 'block' : 'none';
   document.querySelectorAll('#reserves button').forEach(b => b.classList.toggle('sel', +b.dataset.r === state.reserve));
 }
