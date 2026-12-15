@@ -10,6 +10,7 @@ from collections import deque
 
 from openpilot.tavascan_eco.calibrate import Calibrator
 from openpilot.tavascan_eco.model import BASE_AUX_W, EnergyModel, efficiency_plan, plan
+from openpilot.tavascan_eco.smooth import CapFilter, follow
 
 RESERVES = (5, 10, 15, 20)
 TARGET_DEFAULT = 3.0
@@ -31,6 +32,12 @@ ETA = 0.88
 # per 100 km without a distance), from the speed we would drive at.
 TRADE_KMH = 10.0
 TRADE_MIN_KMH = 50.0
+# What the cap is planned from, steadier than what the car reports: the charge
+# is counted down from the battery power and only drawn slowly towards the SoC,
+# which comes in half-percent steps (370 Wh, 5 km/h of cap with 30 km to go);
+# the heating, which cycles by kilowatts, is averaged over a few minutes.
+SOC_TAU_S = 300.0
+AUX_TAU_S = 300.0
 
 
 class Eco:
@@ -47,6 +54,9 @@ class Eco:
     self.wh_per_pct = WH_PER_PCT_DEFAULT
     self._ref = None              # (soc, used_wh) at the first reading of the trip
     self.aux_w = BASE_AUX_W     # W besides driving, from the car
+    self.aux_plan = None        # aux_w averaged, for the cap
+    self.soc_est = None         # soc counted down from the power, for the cap
+    self._cap = CapFilter()
     self.power_w = None         # battery, latest reading
     self.temp_c = None          # outside
     self.used_wh = 0.0          # battery energy since start, integrated from power_w
@@ -58,6 +68,20 @@ class Eco:
 
   def km_left(self) -> float:
     return max(self.km_set - (self.km - self.km_at_set), 0.0)
+
+  def readings(self, sig: dict) -> None:
+    """The slow signals from a CAN window (tavascan_soc.signals.decode)."""
+    with self.lock:
+      if "soc_pct" in sig:
+        self.soc = sig["soc_pct"]
+        if self.soc_est is None:
+          self.soc_est = self.soc
+      if "aux_w" in sig:
+        self.aux_w = sig["aux_w"]
+        if self.aux_plan is None:
+          self.aux_plan = self.aux_w
+      if "outside_c" in sig:
+        self.temp_c = sig["outside_c"]
 
   def observe(self, soc: float, used_wh: float) -> None:
     with self.lock:
@@ -75,9 +99,15 @@ class Eco:
       dt = 0.0 if self._t is None else min(max(t - self._t, 0.0), 2.0)
       self._t = t
       self.power_w = power_w
+      if self.aux_plan is not None:
+        self.aux_plan = follow(self.aux_plan, self.aux_w, dt, AUX_TAU_S)
       if power_w is None:
         return
       self.used_wh += power_w * dt / 3600.0
+      if self.soc_est is not None:
+        self.soc_est -= power_w * dt / 3600.0 / self.wh_per_pct
+        if self.soc is not None:
+          self.soc_est = follow(self.soc_est, self.soc, dt, SOC_TAU_S)
       if v >= LIVE_V_MIN:
         inertia = MASS_KG * a * v
         inertia = inertia / ETA if inertia > 0 else inertia * ETA
@@ -108,7 +138,7 @@ class Eco:
         if r in RESERVES:
           self.reserve = r
 
-  def _tradeoff(self, model: EnergyModel, cap_kmh: float | None, left: float) -> dict | None:
+  def _tradeoff(self, model: EnergyModel, aux: float, cap_kmh: float | None, left: float) -> dict | None:
     if self.v_set is None:
       return None
     kmh = self.v_set * 3.6
@@ -120,14 +150,17 @@ class Eco:
     per100 = not (self.mode == "range" and left > 0)
     km = 100.0 if per100 else left
     slow = kmh - TRADE_KMH
-    wh = (model.wh_per_km(kmh / 3.6, self.aux_w) - model.wh_per_km(slow / 3.6, self.aux_w)) * km
+    wh = (model.wh_per_km(kmh / 3.6, aux) - model.wh_per_km(slow / 3.6, aux)) * km
     minutes = (km / slow - km / kmh) * 60.0
     return {"kmh": kmh, "km": round(km), "per100": per100, "kwh": round(wh / 1000.0, 2),
             "pct": round(wh / self.wh_per_pct, 1), "min": round(minutes, 1)}
 
-  def tick(self) -> dict:
+  def tick(self, now: float | None = None) -> dict:
+    now = time.monotonic() if now is None else now
     with self.lock:
       left = self.km_left()
+      soc = self.soc_est if self.soc_est is not None else self.soc
+      aux = self.aux_plan if self.aux_plan is not None else self.aux_w
       model = EnergyModel(scale=self.cal.scale, temp_c=self.temp_c)
       view = {"mode": self.mode, "active": self.active, "km_left": round(left, 1), "reserve": self.reserve,
               "target": self.target, "soc": self.soc, "scale": round(self.cal.scale, 2),
@@ -140,17 +173,20 @@ class Eco:
               "cap_kmh": None, "reachable": None, "arrival": None, "allowed_wh_km": None}
       p = None
       if self.mode == "eff":
-        p = efficiency_plan(model, self.target, self.aux_w)
-      elif self.soc is not None and left > 0:
-        p = plan(model, self.soc, left, self.reserve, self.aux_w, self.v_set, self.wh_per_pct)
+        p = efficiency_plan(model, self.target, aux)
+      elif soc is not None and left > 0:
+        p = plan(model, soc, left, self.reserve, aux, self.v_set, self.wh_per_pct)
         view["arrival"] = round(p.arrival_pct_at_set, 1) if p.arrival_pct_at_set is not None else None
       if p is not None:
         view.update(cap_kmh=round(p.cap * 3.6) if p.cap else None, reachable=p.reachable,
                     allowed_wh_km=round(p.allowed_wh_km))
-      view["tradeoff"] = self._tradeoff(model, view["cap_kmh"] if self.active else None, left)
       if self.mode == "range" and self.active and left <= 0:
         self.active = False       # arrived
+      raw = p.cap if p is not None else None
+      cap = self._cap.update(raw if self.active else None, now)
+      if cap is not None:
+        view["cap_kmh"] = round(cap * 3.6)
+      view["tradeoff"] = self._tradeoff(model, aux, view["cap_kmh"] if self.active else None, left)
       view["active"] = self.active
       self.view = view
-      cap = p.cap if p is not None else None
-      return {"t": time.time(), "cap": cap if self.active else None}
+      return {"t": time.time(), "cap": cap}
