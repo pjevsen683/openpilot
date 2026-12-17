@@ -208,3 +208,30 @@ class TestVCruiseHelper(OpenpilotTestCase):
     self.CS_IC.cruiseSpeedLimitPredicativeType = PREDICTIVE_TYPE_SPEED_LIMIT
     self.v_cruise_helper._update_v_speed_limit(None, self.CS_IC, True, True, True)
     assert self.v_cruise_helper.v_cruise_kph == 80
+
+  def _step(self, buttons=(), v_ego=13.0):
+    cs = car.CarState(vEgo=v_ego, cruiseState={"available": True},
+                      buttonEvents=[ButtonEvent(type=t, pressed=p) for t, p in buttons])
+    self.v_cruise_helper.update_v_cruise(cs, self.CS_IC, enabled=False, is_metric=True)
+    return cs
+
+  def _resume_then_enable(self, gap_steps, button=ButtonType.resumeCruise):
+    self.enable(80 * CV.KPH_TO_MS)
+    self._step([(button, True)])
+    self._step([(button, False)])
+    for _ in range(gap_steps):
+      self._step()
+    # The step carControl.enabled rises on no longer carries the button.
+    self.v_cruise_helper.initialize_v_cruise(car.CarState(vEgo=47 * CV.KPH_TO_MS), V_CRUISE_INITIAL)
+    return self.v_cruise_helper.v_cruise_kph
+
+  def test_resume_restores_the_last_speed_when_enabling_lags_the_button(self):
+    # 2026-12-16: RES at 80 gave 47, the speed driven, because enabling came a
+    # step after the release.
+    assert self._resume_then_enable(gap_steps=3) == 80
+
+  def test_an_old_resume_press_does_not_count(self):
+    assert self._resume_then_enable(gap_steps=100) == 47
+
+  def test_set_still_takes_the_speed_driven(self):
+    assert self._resume_then_enable(gap_steps=3, button=ButtonType.setCruise) == 47
